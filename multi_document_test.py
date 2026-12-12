@@ -26,9 +26,6 @@ from app.config import (
     SPARSE_DOCUMENT_MAX_ACTIVE_DIMS,
     SPARSE_QUERY_MAX_ACTIVE_DIMS,
     RERANKER_MODEL,
-    HF_TOKEN,
-    LLM_MODEL,
-    CONTEXT_MAX_CHARS,
 )
 
 from app.cache import DocumentCache, create_config_fingerprint
@@ -281,25 +278,10 @@ Answer the user question using only evidence whose
         # LLM CALL
         # ----------------------------------------------------
 
-        response = self.client.responses.create(
-            model=LLM_MODEL,
-            instructions=system_message,
-            input=user_message,
+        return self._complete(
+            system_message,
+            user_message,
         )
-
-        answer = getattr(
-            response,
-            "output_text",
-            "",
-        ).strip()
-
-        if not answer:
-
-            raise RuntimeError(
-                "The LLM returned an empty answer."
-            )
-
-        return answer
 
 
 # ============================================================
