@@ -139,7 +139,7 @@ CONTEXT_MAX_CHARS = _integer_setting(
 )
 
 
-# Models and request limits
+# Model and request limits
 RERANKER_MODEL = _string_setting(
     "reranker_model",
     "cross-encoder/ms-marco-MiniLM-L-6-v2",
@@ -147,14 +147,51 @@ RERANKER_MODEL = _string_setting(
 
 LLM_PROVIDER = _string_setting(
     "llm_provider",
-    "huggingface",
-    choices={"huggingface"},
+    "llamacpp",
+    choices={"llamacpp"},
 ).lower()
 
-LLM_MODEL = _string_setting(
-    "llm_model",
-    "Qwen/Qwen3-30B-A3B-Instruct-2507:featherless-ai",
+_DEFAULT_QWEN_MODEL = (
+    "/tmp/models/"
+    "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf"
 )
+
+LLM_MODEL = os.getenv(
+    "QWEN_MODEL",
+    _string_setting("llm_model", _DEFAULT_QWEN_MODEL),
+).strip()
+
+QWEN_BASE_URL = os.getenv("QWEN_BASE_URL", "").strip().rstrip("/")
+QWEN_API_KEY = os.getenv("QWEN_API_KEY", "").strip()
+
+LLM_MAX_TOKENS = _integer_setting(
+    "llm_max_tokens",
+    2048,
+)
+
+try:
+    LLM_TEMPERATURE = float(CONFIG.get("llm_temperature", 0.2))
+except (TypeError, ValueError) as exc:
+    raise ValueError("llm_temperature must be a number.") from exc
+
+if not 0.0 <= LLM_TEMPERATURE <= 2.0:
+    raise ValueError("llm_temperature must be between 0.0 and 2.0.")
+
+if not QWEN_BASE_URL:
+    raise ValueError(
+        "QWEN_BASE_URL not found. Set it in .env."
+    )
+
+if not QWEN_BASE_URL.endswith("/v1"):
+    raise ValueError(
+        "QWEN_BASE_URL must end with /v1, for example "
+        "https://your-domain.ngrok-free.app/v1."
+    )
+
+if not QWEN_API_KEY:
+    raise ValueError(
+        "QWEN_API_KEY not found. Set it in .env."
+    )
 
 MAX_UPLOAD_MB = _integer_setting(
     "max_upload_mb",
@@ -165,12 +202,3 @@ MAX_QUESTION_CHARS = _integer_setting(
     "max_question_chars",
     4000,
 )
-
-
-# Keep secrets out of config.yaml.
-HF_TOKEN = os.getenv("HF_TOKEN")
-
-if LLM_PROVIDER == "huggingface" and not HF_TOKEN:
-    raise ValueError(
-        "HF_TOKEN not found. Set it in .env or the environment."
-    )
