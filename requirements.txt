@@ -21,6 +21,7 @@ python-dotenv
 
 # Numerical computing
 numpy
+psutil
 
 fastapi
 uvicorn[standard]
