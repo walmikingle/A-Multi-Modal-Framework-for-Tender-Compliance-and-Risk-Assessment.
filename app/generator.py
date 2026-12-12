@@ -4,8 +4,11 @@ from openai import OpenAI
 
 from .config import (
     CONTEXT_MAX_CHARS,
-    HF_TOKEN,
     LLM_MODEL,
+    LLM_MAX_TOKENS,
+    LLM_TEMPERATURE,
+    QWEN_API_KEY,
+    QWEN_BASE_URL,
 )
 
 
@@ -13,15 +16,67 @@ class Generator:
 
     def __init__(self):
 
-        if not HF_TOKEN:
-            raise ValueError(
-                "HF_TOKEN not found. Set it in .env or the environment."
+        self.client = OpenAI(
+            api_key=QWEN_API_KEY,
+            base_url=QWEN_BASE_URL,
+            timeout=600,
+            max_retries=2,
+        )
+
+    # --------------------------------------------------------
+    # SHARED QWEN CHAT-COMPLETIONS CALL
+    # --------------------------------------------------------
+
+    def _complete(self, system_message, user_message):
+        """
+        Generate an answer through the OpenAI-compatible llama.cpp API.
+
+        Qwen thinking is disabled for normal RAG generation so the
+        completion budget is spent on the user-visible answer.
+        """
+
+        response = self.client.chat.completions.create(
+            model=LLM_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": system_message,
+                },
+                {
+                    "role": "user",
+                    "content": user_message,
+                },
+            ],
+            temperature=LLM_TEMPERATURE,
+            max_tokens=LLM_MAX_TOKENS,
+            extra_body={
+                "chat_template_kwargs": {
+                    "enable_thinking": False,
+                }
+            },
+        )
+
+        if not response.choices:
+            raise RuntimeError("Qwen returned no completion choices.")
+
+        choice = response.choices[0]
+        answer = choice.message.content
+
+        if not isinstance(answer, str) or not answer.strip():
+            raise RuntimeError(
+                "Qwen returned empty visible content "
+                f"(finish_reason={choice.finish_reason!r}). "
+                "Check the llama.cpp server log and chat template."
             )
 
-        self.client = OpenAI(
-            api_key=HF_TOKEN,
-            base_url="https://router.huggingface.co/v1",
-        )
+        if choice.finish_reason == "length":
+            raise RuntimeError(
+                "Qwen reached llm_max_tokens and the answer may be "
+                "truncated. Increase llm_max_tokens in config.yaml "
+                "or reduce the retrieved context."
+            )
+
+        return answer.strip()
 
     # --------------------------------------------------------
     # SOURCE LABEL
@@ -249,22 +304,7 @@ For multi-aspect questions, match each answer specifically to
 the evidence retrieved for that aspect.
 """
 
-        response = self.client.responses.create(
-            model=LLM_MODEL,
-            instructions=system_message,
-            input=user_message,
+        return self._complete(
+            system_message,
+            user_message,
         )
-
-        answer = getattr(
-            response,
-            "output_text",
-            "",
-        ).strip()
-
-        if not answer:
-
-            raise RuntimeError(
-                "The LLM returned an empty answer."
-            )
-
-        return answer
