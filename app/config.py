@@ -56,6 +56,15 @@ def _integer_setting(name, default, *, minimum=1):
     return value
 
 
+def _boolean_setting(name, default):
+    value = CONFIG.get(name, default)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes", "on"}
+    return bool(value)
+
+
 # Parsing and chunking
 PARSER = _string_setting(
     "parser",
@@ -63,10 +72,10 @@ PARSER = _string_setting(
     choices={"docling", "pymupdf"},
 ).lower()
 
-CHUNK_SIZE = _integer_setting("chunk_size", 700)
+CHUNK_SIZE = _integer_setting("chunk_size", 900)
 CHUNK_OVERLAP = _integer_setting(
     "chunk_overlap",
-    200,
+    180,
     minimum=0,
 )
 
@@ -111,6 +120,24 @@ SPARSE_BATCH_SIZE = _integer_setting(
 )
 
 
+# Retrieval method selection
+DENSE_RETRIEVAL_BACKEND = _string_setting(
+    "dense_retrieval_backend",
+    "local",
+    choices={"local", "cloud"},
+).lower()
+
+ENABLE_SPARSE_RETRIEVAL = _boolean_setting("enable_sparse_retrieval", True)
+
+COLBERT_RETRIEVAL_BACKEND = _string_setting(
+    "colbert_retrieval_backend",
+    "disabled",
+    choices={"disabled", "local", "cloud"},
+).lower()
+
+ENABLE_KEYWORD_RETRIEVAL = _boolean_setting("enable_keyword_retrieval", True)
+
+
 # Retrieval and context construction
 RETRIEVAL_TOP_K = _integer_setting(
     "retrieval_top_k",
@@ -148,21 +175,16 @@ RERANKER_MODEL = _string_setting(
 LLM_PROVIDER = _string_setting(
     "llm_provider",
     "llamacpp",
-    choices={"llamacpp"},
+    choices={"llamacpp", "openai", "custom"},
 ).lower()
 
-_DEFAULT_QWEN_MODEL = (
-    "/tmp/models/"
-    "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf"
-)
-
 LLM_MODEL = os.getenv(
-    "QWEN_MODEL",
-    _string_setting("llm_model", _DEFAULT_QWEN_MODEL),
+    "LLM_MODEL",
+    os.getenv("QWEN_MODEL", _string_setting("llm_model", "gpt-4o-mini")),
 ).strip()
 
 QWEN_BASE_URL = os.getenv("QWEN_BASE_URL", "").strip().rstrip("/")
-QWEN_API_KEY = os.getenv("QWEN_API_KEY", "").strip()
+QWEN_API_KEY = os.getenv("QWEN_API_KEY", os.getenv("LLM_API_KEY", "")).strip()
 
 LLM_MAX_TOKENS = _integer_setting(
     "llm_max_tokens",
@@ -177,20 +199,9 @@ except (TypeError, ValueError) as exc:
 if not 0.0 <= LLM_TEMPERATURE <= 2.0:
     raise ValueError("llm_temperature must be between 0.0 and 2.0.")
 
-if not QWEN_BASE_URL:
-    raise ValueError(
-        "QWEN_BASE_URL not found. Set it in .env."
-    )
-
-if not QWEN_BASE_URL.endswith("/v1"):
-    raise ValueError(
-        "QWEN_BASE_URL must end with /v1, for example "
-        "https://your-domain.ngrok-free.app/v1."
-    )
-
 if not QWEN_API_KEY:
     raise ValueError(
-        "QWEN_API_KEY not found. Set it in .env."
+        "LLM API Key / QWEN_API_KEY not found. Set it in .env."
     )
 
 MAX_UPLOAD_MB = _integer_setting(
@@ -201,4 +212,16 @@ MAX_UPLOAD_MB = _integer_setting(
 MAX_QUESTION_CHARS = _integer_setting(
     "max_question_chars",
     4000,
+)
+
+
+# Memory optimizations
+FAISS_QUANTIZE = _boolean_setting("faiss_quantize", True)
+FAISS_NLIST = _integer_setting("faiss_nlist", 100)
+FAISS_M = _integer_setting("faiss_m", 8)
+FAISS_NBITS = _integer_setting("faiss_nbits", 8)
+
+LAZY_LOAD_MODELS = _boolean_setting("lazy_load_models", True)
+CLEAR_EMBEDDINGS_AFTER_INDEX = _boolean_setting(
+    "clear_embeddings_after_index", True
 )

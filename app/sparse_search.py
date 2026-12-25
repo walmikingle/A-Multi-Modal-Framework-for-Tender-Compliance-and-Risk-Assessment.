@@ -1,9 +1,14 @@
-﻿import pickle
+﻿"""SPLADE sparse retrieval with validated disk caching."""
+
+import pickle
+from pathlib import Path
 
 import torch
 from sentence_transformers import SparseEncoder
 
 from .config import (
+    ENABLE_SPARSE_RETRIEVAL,
+    SPARSE_BATCH_SIZE,
     SPARSE_DOCUMENT_MAX_ACTIVE_DIMS,
     SPARSE_MODEL,
     SPARSE_QUERY_MAX_ACTIVE_DIMS,
@@ -11,116 +16,142 @@ from .config import (
 
 
 class SparseSearch:
+    """SPLADE sparse retrieval with optional cached embeddings."""
 
     def __init__(
         self,
         items,
         cached_embeddings=None,
     ):
-        print("Loading sparse retrieval model...")
+        self.enabled = ENABLE_SPARSE_RETRIEVAL
 
-        self.model = SparseEncoder(
-            SPARSE_MODEL,
-            device="cpu"
-        )
+        if not self.enabled:
+            self.model = None
+            self.items = []
+            self.document_embeddings = None
+            return
 
         self.items = [
             item
             for item in items
-            if item["type"] in {"text", "table"}
-            and item.get("text")
+            if item.get("type") in {"text", "table"}
+            and isinstance(item.get("text"), str)
+            and item["text"].strip()
         ]
 
         if not self.items:
             raise ValueError(
-                "No text or table items available "
-                "for sparse retrieval."
+                "No text or table items available for sparse retrieval."
             )
 
-        print(
-            f"Sparse search using "
-            f"{len(self.items)} documents."
+        print("Loading sparse retrieval model...")
+
+        self.model = SparseEncoder(
+            SPARSE_MODEL,
+            device="cpu",
         )
 
+        print(
+            f"Sparse search using {len(self.items)} documents."
+        )
+
+        # Validate cached embedding alignment before accepting it.
         if cached_embeddings is not None:
-            print(
-                "Loading cached sparse "
-                "document embeddings..."
+            cached_shape = getattr(
+                cached_embeddings,
+                "shape",
+                None,
             )
 
-            self.document_embeddings = (
-                cached_embeddings
+            cached_count = (
+                int(cached_shape[0])
+                if cached_shape is not None and len(cached_shape) >= 1
+                else None
             )
 
-            print(
-                "Cached sparse document "
-                "embeddings loaded."
-            )
+            if cached_count != len(self.items):
+                print(
+                    "Cached SPLADE embeddings are incompatible. "
+                    f"Cached rows={cached_count}, "
+                    f"expected rows={len(self.items)}. "
+                    "Regenerating embeddings."
+                )
+
+                cached_embeddings = None
+
+        if cached_embeddings is not None:
+            print("Loading validated cached sparse embeddings...")
+
+            self.document_embeddings = cached_embeddings
+
+            print("Cached sparse document embeddings loaded.")
 
         else:
-            print(
-                "Generating sparse document "
-                "embeddings..."
-            )
+            self._build_embeddings()
 
-            documents = [
-                item["text"]
-                for item in self.items
-            ]
+    def _build_embeddings(self):
+        """Generate SPLADE document embeddings in batches."""
 
-            batch_size = 8
-            batches = []
-            total_documents = len(documents)
+        print("Generating sparse document embeddings...")
 
-            for start in range(
-                0,
+        documents = [
+            item["text"]
+            for item in self.items
+        ]
+
+        batches = []
+        total_documents = len(documents)
+
+        batch_size = max(1, int(SPARSE_BATCH_SIZE))
+
+        for start in range(
+            0,
+            total_documents,
+            batch_size,
+        ):
+            end = min(
+                start + batch_size,
                 total_documents,
-                batch_size,
-            ):
-                end = min(
-                    start + batch_size,
-                    total_documents,
-                )
-
-                batch = documents[start:end]
-
-                print(
-                    f"Generating sparse embeddings "
-                    f"for documents {start + 1}-{end} "
-                    f"of {total_documents}..."
-                )
-
-                batch_embeddings = (
-                    self.model.encode_document(
-                        batch,
-                        max_active_dims=(
-                            SPARSE_DOCUMENT_MAX_ACTIVE_DIMS
-                        ),
-                    )
-                )
-
-                batches.append(
-                    batch_embeddings
-                )
-
-            self.document_embeddings = (
-                self._combine_embeddings(
-                    batches
-                )
             )
+
+            batch = documents[start:end]
 
             print(
-                "Sparse search document "
-                "embeddings ready."
+                f"Generating sparse embeddings "
+                f"for documents {start + 1}-{end} "
+                f"of {total_documents}..."
             )
+
+            batch_embeddings = self.model.encode_document(
+                batch,
+                max_active_dims=SPARSE_DOCUMENT_MAX_ACTIVE_DIMS,
+            )
+
+            batches.append(batch_embeddings)
+
+        self.document_embeddings = self._combine_embeddings(
+            batches
+        )
+
+        actual_count = int(
+            self.document_embeddings.shape[0]
+        )
+
+        if actual_count != len(self.items):
+            raise ValueError(
+                "SPLADE embedding count mismatch: "
+                f"generated {actual_count}, "
+                f"expected {len(self.items)}."
+            )
+
+        print("Sparse document embeddings ready.")
 
     @staticmethod
     def _combine_embeddings(batches):
 
         if not batches:
             raise ValueError(
-                "No sparse embedding batches "
-                "were generated."
+                "No sparse embedding batches were generated."
             )
 
         if len(batches) == 1:
@@ -146,63 +177,50 @@ class SparseSearch:
 
         except Exception as exc:
             raise TypeError(
-                "Unsupported sparse embedding "
-                "batch type."
+                "Unsupported sparse embedding batch type."
             ) from exc
 
     def save(self, path):
+        """Save sparse document embeddings."""
 
-        print(
-            "Saving sparse document embeddings..."
-        )
+        if not self.enabled:
+            return
 
-        with open(
-            path,
-            "wb",
-        ) as file:
-            pickle.dump(
-                self.document_embeddings,
-                file,
-            )
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
 
-        print(
-            "Sparse embeddings saved."
-        )
+        temp_path = path.with_name(path.name + ".tmp")
+
+        try:
+            with open(temp_path, "wb") as file:
+                pickle.dump(
+                    self.document_embeddings,
+                    file,
+                    protocol=pickle.HIGHEST_PROTOCOL,
+                )
+
+            temp_path.replace(path)
+
+        finally:
+            if temp_path.exists():
+                temp_path.unlink()
+
+        print("Sparse embeddings saved.")
 
     @staticmethod
     def load_embeddings(path):
 
-        print(
-            "Loading sparse embeddings "
-            "from cache..."
-        )
+        with open(path, "rb") as file:
+            return pickle.load(file)
 
-        with open(
-            path,
-            "rb",
-        ) as file:
-            embeddings = pickle.load(
-                file
-            )
+    def search(self, query, k=5):
 
-        print(
-            "Sparse embeddings loaded."
-        )
+        if not self.enabled:
+            return []
 
-        return embeddings
-
-    def search(
-        self,
-        query,
-        k=5,
-    ):
-        query_embedding = (
-            self.model.encode_query(
-                [query],
-                max_active_dims=(
-                    SPARSE_QUERY_MAX_ACTIVE_DIMS
-                ),
-            )
+        query_embedding = self.model.encode_query(
+            [query],
+            max_active_dims=SPARSE_QUERY_MAX_ACTIVE_DIMS,
         )
 
         scores = self.model.similarity(
@@ -210,12 +228,9 @@ class SparseSearch:
             self.document_embeddings,
         )[0]
 
-        k = min(
-            k,
-            len(self.items),
-        )
+        k = min(k, len(self.items))
 
-        if k == 0:
+        if k <= 0:
             return []
 
         top_indices = scores.argsort(
@@ -227,16 +242,16 @@ class SparseSearch:
         for index in top_indices:
             index = index.item()
 
-            item = dict(
-                self.items[index]
-            )
+            item = dict(self.items[index])
 
-            item["sparse_score"] = (
-                scores[index].item()
-            )
+            item["sparse_score"] = scores[index].item()
 
-            results.append(
-                item
-            )
+            results.append(item)
 
         return results
+
+    def count(self):
+        if not self.enabled:
+            return 0
+
+        return len(self.items)

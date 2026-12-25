@@ -1,30 +1,58 @@
-﻿# RAG application configuration
+﻿# RAG application configuration - Lightweight Laptop Profile (~80% lighter)
 
-# PDF parser
-parser: "docling"
+# PDF parser - using pymupdf since docling is heavy/not installed
+parser: "pymupdf"
 
 # Chunking
-chunk_size: 700
-chunk_overlap: 200
+chunk_size: 900
+chunk_overlap: 180
 
-# Dense embeddings
+# Dense embeddings (lightweight local MiniLM)
 embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
 embedding_dimension: 384
+embedding_batch_size: 32
 
-# Sparse retrieval (SPLADE)
+# Sparse retrieval (SPLADE) - COMPLETELY DISABLED FOR LIGHTWEIGHT MODE
+enable_sparse_retrieval: false
 sparse_model: "ibm-granite/granite-embedding-30m-sparse"
-sparse_document_max_active_dims: 192
-sparse_query_max_active_dims: 50
 
-# Retrieval
-retrieval_top_k: 10
-rerank_top_k: 5
+# Hybrid retrieval and reranking
+retrieval_top_k: 20
+rerank_top_k: 8
+rrf_k: 60
+context_max_chars: 16000
 
 # Cross-encoder reranker
 reranker_model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
-# LLM generation: Qwen 27B served by llama.cpp on Kaggle
-llm_provider: "llamacpp"
-llm_model: "/tmp/models/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf"
+# LLM backend
+llm_provider: "openai"
+llm_model: "gpt-4o-mini"
 llm_max_tokens: 2048
 llm_temperature: 0.2
+
+# API guardrails
+max_upload_mb: 50
+max_question_chars: 4000
+
+# ============================================================
+# RETRIEVAL METHOD SELECTION (LOCAL LIGHTWEIGHT)
+# ============================================================
+dense_retrieval_backend: "local"
+colbert_retrieval_backend: "disabled"
+enable_keyword_retrieval: true
+
+# QDRANT CLOUD SERVICES - COMPLETELY DISABLED
+qdrant_url: ""
+qdrant_api_key: ""
+
+# ============================================================
+# MEMORY OPTIMIZATIONS (80% LIGHTER)
+# ============================================================
+faiss_quantize: true
+faiss_nlist: 100
+faiss_m: 8
+faiss_nbits: 8
+
+lazy_load_models: true
+clear_embeddings_after_index: true

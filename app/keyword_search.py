@@ -60,3 +60,6 @@ class KeywordSearch:
             results.append(item)
 
         return results
+
+    def count(self):
+        return len(self.items)

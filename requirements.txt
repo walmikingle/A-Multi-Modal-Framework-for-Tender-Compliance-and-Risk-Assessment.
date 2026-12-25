@@ -1,30 +1,23 @@
-﻿# PDF processing
-docling==2.124.0
-PyMuPDF
-
-# Text splitting
-langchain-text-splitters
-
-# Retrieval
-faiss-cpu
-rank-bm25
-
-# Embeddings and reranking
-sentence-transformers
-
-# LLM client
-openai
-
-# Configuration
-pyyaml
-python-dotenv
-
-# Numerical computing
-numpy
-psutil
-
-fastapi
-uvicorn[standard]
-python-multipart
-
-transformers==4.55.1
+﻿# Lightweight Tender & Vendor Intelligence Platform Requirements
+fastapi>=0.110.0
+uvicorn>=0.28.0
+python-multipart>=0.0.9
+pydantic>=2.6.0
+pyyaml>=6.0
+python-dotenv>=1.0.0
+faiss-cpu>=1.8.0
+sentence-transformers>=2.5.0
+torch>=2.2.0
+transformers>=4.38.0
+scikit-learn>=1.4.0
+scipy>=1.12.0
+numpy>=1.26.0
+psutil>=5.9.0
+pypdf>=4.0.0
+langchain-text-splitters>=0.0.1
+openai>=1.12.0
+pytest>=8.0.0
+requests>=2.31.0
+tqdm>=4.66.0
+pymupdf>=1.24.0
+rank-bm25>=0.2.2

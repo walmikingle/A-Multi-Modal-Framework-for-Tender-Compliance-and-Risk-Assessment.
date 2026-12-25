@@ -15,29 +15,27 @@ from .config import (
 class Generator:
 
     def __init__(self):
+        client_kwargs = {
+            "api_key": QWEN_API_KEY,
+            "timeout": 600,
+            "max_retries": 2,
+        }
+        if QWEN_BASE_URL:
+            client_kwargs["base_url"] = QWEN_BASE_URL
 
-        self.client = OpenAI(
-            api_key=QWEN_API_KEY,
-            base_url=QWEN_BASE_URL,
-            timeout=600,
-            max_retries=2,
-        )
+        self.client = OpenAI(**client_kwargs)
 
     # --------------------------------------------------------
-    # SHARED QWEN CHAT-COMPLETIONS CALL
+    # SHARED CHAT-COMPLETIONS CALL
     # --------------------------------------------------------
 
     def _complete(self, system_message, user_message):
         """
-        Generate an answer through the OpenAI-compatible llama.cpp API.
-
-        Qwen thinking is disabled for normal RAG generation so the
-        completion budget is spent on the user-visible answer.
+        Generate an answer through the OpenAI-compatible API.
         """
-
-        response = self.client.chat.completions.create(
-            model=LLM_MODEL,
-            messages=[
+        create_kwargs = {
+            "model": LLM_MODEL,
+            "messages": [
                 {
                     "role": "system",
                     "content": system_message,
@@ -47,33 +45,35 @@ class Generator:
                     "content": user_message,
                 },
             ],
-            temperature=LLM_TEMPERATURE,
-            max_tokens=LLM_MAX_TOKENS,
-            extra_body={
+            "temperature": LLM_TEMPERATURE,
+            "max_tokens": LLM_MAX_TOKENS,
+        }
+
+        # Only pass extra thinking kwargs if using local llama.cpp / Qwen
+        if QWEN_BASE_URL and "ngrok" in QWEN_BASE_URL:
+            create_kwargs["extra_body"] = {
                 "chat_template_kwargs": {
                     "enable_thinking": False,
                 }
-            },
-        )
+            }
+
+        response = self.client.chat.completions.create(**create_kwargs)
 
         if not response.choices:
-            raise RuntimeError("Qwen returned no completion choices.")
+            raise RuntimeError("API returned no completion choices.")
 
         choice = response.choices[0]
         answer = choice.message.content
 
         if not isinstance(answer, str) or not answer.strip():
             raise RuntimeError(
-                "Qwen returned empty visible content "
-                f"(finish_reason={choice.finish_reason!r}). "
-                "Check the llama.cpp server log and chat template."
+                "API returned empty visible content "
+                f"(finish_reason={choice.finish_reason!r})."
             )
 
         if choice.finish_reason == "length":
             raise RuntimeError(
-                "Qwen reached llm_max_tokens and the answer may be "
-                "truncated. Increase llm_max_tokens in config.yaml "
-                "or reduce the retrieved context."
+                "API reached llm_max_tokens and the answer may be truncated."
             )
 
         return answer.strip()
@@ -111,16 +111,6 @@ class Generator:
         self,
         matched_items,
     ):
-        """
-        Build a complete-item context.
-
-        For aspect-aware retrieval, every evidence chunk is also
-        tagged with the aspect for which it was retrieved.
-
-        For normal single-query retrieval, the evidence is simply
-        labelled as general question evidence.
-        """
-
         parts = []
 
         remaining = CONTEXT_MAX_CHARS
